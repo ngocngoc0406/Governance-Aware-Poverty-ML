@@ -1,0 +1,5 @@
+comparison,paired_test_units,bce_threshold,candidate_threshold,a_incorrect_b_correct,a_correct_b_incorrect,discordant_pairs,exact_two_sided_p,holm_adjusted_p,interpretation_scope
+xgb_bce vs xgb_weighted_bce,598,0.14176412692179877,0.1666574901997179,9,35,44,0.00010604466626773501,0.00021208933253547002,exact paired correctness test on one fixed held-out household split; conditional on this split
+xgb_bce vs xgb_focal,598,0.14176412692179877,0.2725215313890132,7,35,42,1.5097200957825409e-05,6.0388803831301636e-05,exact paired correctness test on one fixed held-out household split; conditional on this split
+xgb_bce vs xgb_weighted_focal,598,0.14176412692179877,0.33219222164112816,8,30,38,0.0004719867429230362,0.0004719867429230362,exact paired correctness test on one fixed held-out household split; conditional on this split
+xgb_bce vs lightgbm_bce,598,0.14176412692179877,0.10147617915102468,13,44,57,4.7104376093953786e-05,0.00014131312828186135,exact paired correctness test on one fixed held-out household split; conditional on this split

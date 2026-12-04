@@ -1,0 +1,35 @@
+{
+  "created_utc": "2026-11-20T16:46:06.763362+00:00",
+  "command": "reproduce_benchmark.py --data data/train.csv --output reproduced_results --label-policy head --with-shap",
+  "config": {
+    "data": "data/train.csv",
+    "output": "reproduced_results",
+    "seeds": [
+      42,
+      101,
+      202,
+      303,
+      505
+    ],
+    "rounds": 300,
+    "fn_cost": 4.0,
+    "fp_cost": 1.0,
+    "bootstrap_replicates": 1000,
+    "run_sensitivity": true,
+    "run_shap": true,
+    "label_policy": "head"
+  },
+  "versions": {
+    "python": "3.13.11",
+    "numpy": "2.4.1",
+    "pandas": "2.3.3",
+    "scikit_learn": "1.8.0",
+    "scipy": "1.17.0",
+    "xgboost": "3.3.0",
+    "lightgbm": "4.6.0",
+    "shap": "0.52.0"
+  },
+  "dataset_sha256": "702bcfd0d8344acd9fd5649631605519a7a850d171936621d99a35f4cfbcdaf1",
+  "weighted_focal_equals_proposed_pwc": true,
+  "note": "The specified PWC equation is exactly class-weighted focal loss; these are not distinct mathematical objectives."
+}

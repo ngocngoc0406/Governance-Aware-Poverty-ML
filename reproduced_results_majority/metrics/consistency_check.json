@@ -1,0 +1,18 @@
+{
+  "status": "PASS",
+  "metric_rows_verified": 150,
+  "seeds_verified": [
+    42,
+    101,
+    202,
+    303,
+    505
+  ],
+  "sensitivity_grid_verified": false,
+  "paired_test_files_verified": 2,
+  "summary_aggregations_verified": 30,
+  "disjoint_calibration_decision_rows_verified": 75,
+  "fairness_subgroup_rows_verified": 20,
+  "households_in_source": 2988,
+  "statement": "The named full-validation-protocol rows are recomputed from saved predictions; the separate calibration/decision-validation protocol is verified independently."
+}

@@ -1,0 +1,2 @@
+input_rows,households,households_with_inconsistent_original_target,households_missing_head_record,head_label_differs_from_binary_household_mode,households_with_tied_binary_mode,label_policy,target_definition,household_level_class_prevalence,protected_predictors_excluded,split_unit,seed_splits,split_proportions
+9557,2988,85,15,10,8,head,binary Target<=2 from household head (mode fallback without a head),0.2222222222222222,"['male', 'area1']",one row per idhogar household,5,"{'train': 0.6, 'validation': 0.2, 'test': 0.2}"

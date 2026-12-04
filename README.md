@@ -1,119 +1,89 @@
-# Governance-Aware Explainable Machine Learning for Transparent Poverty Targeting
+# Cost-Sensitive Loss or Cost-Sensitive Threshold? Poverty-Targeting Benchmark
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
-[![XGBoost](https://img.shields.io/badge/XGBoost-v1.7+-orange.svg)](https://xgboost.readthedocs.io/)
-[![SHAP](https://img.shields.io/badge/SHAP-v0.41+-green.svg)](https://shap.readthedocs.io/)
-[![Paper Status](https://img.shields.io/badge/Paper-Submitted%20(IEEE)-brightgreen.svg)](#citation)
+Code and results for the paper *Cost-Sensitive Loss or Cost-Sensitive Threshold? A Household-Level Evaluation of Gradient Boosting for Poverty Targeting*. The paper compares XGBoost BCE, weighted BCE, focal loss, class-weighted focal loss, LightGBM BCE and a logistic-regression proxy-means test (PMT) on the Costa Rican household poverty data. All runs use household-disjoint splits.
 
-Official open-source implementation for the research paper: **"Governance-Aware Explainable Machine Learning for Transparent Poverty Targeting"**.
+## Main findings
 
----
+The study asks whether building a 4:1 false-negative/false-positive cost into the training loss beats applying the same cost through the decision threshold. On these data, it does not.
 
-## 📌 Executive Summary
+- **4:1 threshold:**
+  - The boosted models' mean costs span about 10 units (271.2–281.6).
+  - Focal loss has the highest boosted recall (0.798) but costs only 1.0 less than BCE.
+  - BCE is cheaper on 3 of the 5 splits.
+- **Equal assistance budget:** when every model assists the same share of households, the boosted models' recall differs by at most 0.021.
+- **30 repeated splits:** no boosted model differs from BCE in 4:1 cost, equal-budget recall or ROC-AUC (all Nadeau–Bengio corrected 95% intervals include zero).
+- **Calibration:** class weighting consistently worsens raw calibration, and Platt scaling removes the difference.
+- **Robustness:** the cheapest boosted model changes with the cost ratio, per-model tuning, the initial margin and the household-label rule.
+- **Hessian floor:** the 1e-6 floor never activated in any training iteration.
+- **PMT:**
+  - Its point estimates match or beat every boosted model.
+  - It has the lowest cost at all seven cost ratios and the smallest urban–rural error gap.
+  - Its advantage is still within the corrected uncertainty.
 
-Identifying impoverished households is a central pillar of global social safety nets. Traditional **Proxy Means Testing (PMT)** relies on linear econometric models that suffer from severe targeting errors (exclusion errors frequently exceeding 40%). While machine learning (ML) architectures improve predictive precision, opaque "black-box" models present regulatory challenges regarding administrative transparency, probability calibration, and demographic fairness.
+The 4:1 ratio is an assumed scenario, not a measured welfare cost. The objective is exactly positive-class-weighted focal loss, and no new loss is claimed.
 
-This repository implements an end-to-end **Governance-Aware Machine Learning Framework** introducing a custom **Policy-Weighted Calibration Loss ($\mathcal{L}_{\text{PWC}}$)** objective function. $\mathcal{L}_{\text{PWC}}$ embeds asymmetric policy cost parameters ($\alpha=4.0$) and probability focal scaling ($\gamma=2.0$) directly into gradient tree node splits.
+## Files
 
-### Key Contributions & Results:
-- **Superior Classification Precision & Low Exclusion**: Achieves **95.7% accuracy**, top **ROC-AUC (0.979)**, and slashes targeting exclusion errors down to **11.7%** ($p < 0.001$).
-- **In-Tree Risk Calibration**: Achieves the lowest **Brier Score (0.0366)** and **Expected Calibration Error ($\text{ECE}=0.0251$)**, outperforming post-hoc calibrators (Platt Scaling and Isotonic Regression).
-- **Multi-Seed Stability**: Verified across 5 random seeds ($0.9568 \pm 0.0012$ accuracy, $0.0253 \pm 0.0011$ ECE).
-- **Demographic Fairness**: Eliminates gender disparities, maintaining low Equal Opportunity Difference (**0.008**) and Equalized Odds Difference (**0.015**).
-- **Multi-Tier Explainability & Recourse**: Integrates global SHAP Summary Beeswarm plots, Explainable Boosting Machines (EBM), cross-fold rank stability ($\rho = 0.9575$), and counterfactual recourse scenarios for administrative grievance redressal.
+| File | Purpose |
+|---|---|
+| `Paper.tex` | **Manuscript (final version)** |
+| `Paper_Overleaf.zip`, `overleaf/` | Upload-ready Overleaf package (`main.tex` + the three figures) |
+| `AUDIT_PHASE1.md`, `AUDIT_PHASES2-6.md` | Reproducibility, mathematical and experimental audit of the final version |
+| `DEFI17_FEEDBACK_CHECK.md` | Submitted DEFI version vs reviewer feedback and v3 |
+| `RESPONSE_TO_DEFI2026_REVIEWS.md` | Point-by-point reply to the DEFI 2026 reviews |
+| `AUDIT_REPORT.md` | Findings on the withdrawn person-level experiments (the scripts it cites were removed; tracked ones remain in git history) |
+| `REPRODUCIBILITY_REPORT.md` | Commands, protocol, environment, data checksum |
+| `reproduce_benchmark.py` | Household-level benchmark: models, calibration, thresholds, sensitivity grid, fairness, SHAP, paired tests |
+| `run_reviewer_analyses.py` | Equal-budget, cost-ratio and calibration × decision-rule analyses, computed from saved predictions |
+| `run_repeated_splits.py` | 30-split paired differences from BCE with corrected resampled-t intervals |
+| `run_tuning_check.py` | Per-model hyperparameter tuning check on the five main splits |
+| `run_base_score_check.py` | Focal objectives restarted from the training log-odds (initial-margin check) |
+| `run_pmt_baseline.py` | Logistic-regression proxy-means-test baseline under the household protocol |
+| `run_extended_analyses.py` | PMT cost-ratio sweep and subgroup error gaps across repeated splits |
+| `run_hessian_floor_check.py` | Hessian-floor sensitivity and per-iteration Hessian trace for the focal objectives |
+| `validate_all_claims.py` | Checks every number in `Paper.tex` against the saved outputs |
+| `test_math_verification.py` | Symbolic/numerical checks: derivatives, alpha cancellation, population minimisers, Bayes threshold |
+| `make_figures.py` | Paper figures (`reproduced_results/figures/fig_*.png/.pdf`) from saved predictions |
+| `validate_reproduced_results.py` | Recomputes every reported metric from the saved predictions |
+| `test_reproduce_benchmark.py` | Derivative, household-processing, split, threshold and paired-test checks |
+| `reproduced_results/` | Primary run (household-head labels): predictions, splits, models, metrics, figures |
+| `reproduced_results_30splits/` | 30-split run (seeds 1000–1029): predictions, splits, metrics |
+| `reproduced_results_majority/` | Sensitivity run with household-majority labels |
+| `data/train.csv` | Kaggle *Costa Rican Household Poverty Level Prediction* training file |
 
----
+## Reproduce
 
-## 📊 Benchmark Results
+Run these from the repository root, using the packages in `requirements.txt`:
 
-Benchmarking nine classification algorithms across national census survey data ($N=9,557$ households, 142 survey indicators):
-
-| Model Architecture | Accuracy (95% CI) | Recall | Exclusion Error (FNR) | ROC-AUC | Brier Score | ECE | Train Time (s) |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Logistic Regression (PMT)** | 0.826 [0.814, 0.838] | 0.505 | 49.5% | 0.848 | 0.1266 | 0.0296 | **0.08 s** |
-| **Explainable Boosting Machine (EBM)** | 0.853 [0.841, 0.865] | 0.609 | 39.1% | 0.880 | 0.1103 | 0.0315 | 1.45 s |
-| **Deep Tabular (MLP)** | 0.913 [0.902, 0.924] | 0.771 | 22.9% | 0.943 | 0.0760 | 0.0647 | 3.90 s |
-| **CatBoost** | 0.929 [0.920, 0.938] | 0.771 | 22.9% | 0.957 | 0.0642 | 0.0578 | 2.10 s |
-| **LightGBM** | 0.934 [0.925, 0.943] | 0.798 | 20.2% | 0.973 | 0.0548 | 0.0582 | 0.18 s |
-| **Deep Tabular (TabNet)** | 0.941 [0.931, 0.951] | 0.862 | 13.8% | 0.970 | 0.0497 | 0.0399 | 64.21 s |
-| **Random Forest** | 0.948 [0.940, 0.956] | 0.817 | 18.3% | 0.984 | 0.0471 | 0.0808 | 1.12 s |
-| **XGBoost (Standard BCE)** | 0.951 [0.943, 0.959] | 0.847 | 15.3% | 0.978 | 0.0403 | 0.0291 | 0.22 s |
-| **XGBoost (Proposed PWC-Loss)** | **0.957 [0.950, 0.964]** | **0.883** | **11.7%** | **0.979** | **0.0366** | **0.0251** | **0.25 s** |
-
----
-
-## 🧮 Mathematical Formulation of PWC-Loss
-
-The Policy-Weighted Calibration Loss ($\mathcal{L}_{\text{PWC}}$) is defined as:
-$$\mathcal{L}_{\text{PWC}}(y_i, p_i; \alpha, \gamma) = - \sum_{i=1}^{N} \left[ \alpha y_i (1 - p_i)^\gamma \log(p_i) + (1 - y_i) p_i^\gamma \log(1 - p_i) \right]$$
-
-where:
-- $y_i \in \{0, 1\}$ is ground-truth poverty status.
-- $p_i = \sigma(\hat{y}_i)$ is predicted probability derived from raw margin log-odds $\hat{y}_i$.
-- $\alpha = 4.0$ is the asymmetric policy multiplier penalizing exclusion errors.
-- $\gamma = 2.0$ is the focal calibration parameter scaling boundary gradients.
-
-First-order Gradient ($g_i$) and second-order Hessian ($h_i$) for eligible poor households ($y_i=1$):
-$$g_i = \alpha (1 - p_i)^\gamma \left[ p_i - 1 + \gamma p_i \log(p_i) \right]$$
-$$h_i = \alpha (1 - p_i)^{\gamma-1} p_i (1 - p_i) \left[ 1 + \gamma \log(p_i) \right] > 0$$
-
----
-
-## 📁 Repository Structure
-
-```
-.
-├── Paper_Final_Draft.tex        # Final Camera-Ready English Manuscript (IEEE format)
-├── Paper_Final_Draft_VI.tex     # Vietnamese Translation of Manuscript
-├── run_pipeline_v6.py           # Main benchmark pipeline (9 models, evaluation, CI)
-├── run_multiseed_evaluation.py  # 5-seed empirical stability & robustness audit
-├── run_sensitivity_grid.py      # 5x5 hyperparameter grid search for (alpha, gamma)
-├── run_posthoc_calibration.py   # In-tree vs. Post-hoc (Platt & Isotonic) audit script
-├── run_tabnet_benchmark.py      # Deep Tabular TabNet benchmark evaluation
-├── data/                        # Processed census dataset splits (train.csv, test.csv)
-├── figures/                     # Generated figures (Reliability Diagrams, Heatmaps, SHAP)
-├── tables/                      # Result CSV tables (Fairness, Calibration, McNemar tests)
-├── requirements.txt             # Python dependencies
-└── README.md                    # Project documentation
-```
-
----
-
-## 🚀 Quick Start & Installation
-
-### 1. Prerequisites
-Ensure you have Python 3.10 or higher installed.
-
-### 2. Clone Repository & Install Dependencies
 ```bash
-git clone https://github.com/ngocngoc0406/Governance-Aware-Poverty-ML.git
-cd Governance-Aware-Poverty-ML
-pip install -r requirements.txt
+# 1. models and core metrics (three runs)
+python reproduce_benchmark.py --data data/train.csv --output reproduced_results --label-policy head --with-shap
+python reproduce_benchmark.py --data data/train.csv --output reproduced_results_majority --label-policy majority --skip-sensitivity
+python reproduce_benchmark.py --data data/train.csv --output reproduced_results_30splits --seeds $(python -c "print(','.join(str(1000+i) for i in range(30)))") --skip-sensitivity --bootstrap-replicates 10
+python validate_reproduced_results.py --output reproduced_results
+python validate_reproduced_results.py --output reproduced_results_majority
+
+# 2. analyses from saved predictions and checks that retrain
+python run_reviewer_analyses.py --output reproduced_results
+python run_repeated_splits.py --output reproduced_results_30splits
+python run_tuning_check.py --output reproduced_results
+python run_base_score_check.py --output reproduced_results
+python run_hessian_floor_check.py --output reproduced_results
+python run_pmt_baseline.py --output reproduced_results
+python run_pmt_baseline.py --output reproduced_results_majority
+python run_pmt_baseline.py --output reproduced_results_30splits
+python run_extended_analyses.py --output reproduced_results
+python run_extended_analyses.py --output reproduced_results_30splits
+
+# 3. figures, claim check, tests
+python make_figures.py --output reproduced_results
+python validate_all_claims.py
+python -m pytest -q
 ```
 
-### 3. Run Benchmark Pipeline
-To reproduce the complete multi-model benchmark and statistical significance tests:
-```bash
-python run_pipeline_v6.py
-```
+## Data notes
 
-### 4. Run Multi-Seed Robustness Audit
-To evaluate performance stability across 5 random seeds ($42, 101, 202, 303, 505$):
-```bash
-python run_multiseed_evaluation.py
-```
-
-### 5. Run In-Tree vs. Post-Hoc Calibration Comparison
-To replicate the comparison against Platt Scaling and Isotonic Regression:
-```bash
-python run_posthoc_calibration.py
-```
-
-### 6. Run 5x5 Grid Sensitivity Search
-To execute the hyperparameter grid search across $\alpha \in \{1..5\} \times \gamma \in \{0..4\}$:
-```bash
-python run_sensitivity_grid.py
-```
-
----
+- **Rows and labels.** The file has 9,557 person rows and 2,988 households. Each household takes the label of its first household-head record. The 15 households without a head use a binary-majority label, with class 0 on ties.
+- **Label inconsistencies.** 85 households have inconsistent original `Target` values. A majority-label alternative is saved separately.
+- **Subgroup attributes.** `male` and `area1` are excluded from the model features and used only for descriptive subgroup metrics.
+- **Hessian floor.** The custom focal-loss Hessian is floored at `1e-6` because the exact Hessian can be negative. No convergence claim is made.

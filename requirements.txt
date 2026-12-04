@@ -1,10 +1,16 @@
-pandas
-numpy
-matplotlib
-seaborn
-scikit-learn
-xgboost
-lightgbm
-catboost
-shap
-interpret
+# Exact versions used for every reported result (Python 3.13.11).
+# XGBoost's handling of the initial margin differs across major versions,
+# so other versions may not reproduce the tables exactly.
+numpy==2.4.1
+pandas==2.3.3
+scipy==1.17.0
+scikit-learn==1.8.0
+xgboost==3.3.0
+lightgbm==4.6.0
+matplotlib==3.10.8
+joblib==1.5.3
+# tests
+sympy==1.14.0
+pytest==9.1.1
+# optional: only for --with-shap
+shap==0.52.0

@@ -1,0 +1,421 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{url}
+\usepackage{hyperref}
+
+\begin{document}
+
+\title{Cost-Sensitive Loss or Cost-Sensitive Threshold? A Household-Level Evaluation of Gradient Boosting for Poverty Targeting}
+
+\author{
+  \IEEEauthorblockN{Ngoc Nguyen Thi}
+  \IEEEauthorblockA{\textit{Faculty of Computer Science}\\
+    \textit{Vietnam-Korea University of ICT, The University of Danang}\\
+    Da Nang, Vietnam\\
+    \href{https://orcid.org/0009-0004-1166-538X}{0009-0004-1166-538X}}
+}
+
+\maketitle
+
+\begin{abstract}
+When a poverty-targeting model should avoid leaving poor households out, the preference can be built into the training loss or applied later through the decision threshold. We test which choice matters on the Costa Rican household poverty data, after aggregating 9,557 person records to 2,988 households so that no household appears in more than one of the training, validation, and test sets. We compare XGBoost trained with binary cross-entropy (BCE), weighted BCE, focal loss, and class-weighted focal loss, LightGBM, and a logistic-regression proxy-means test (PMT). Calibration and threshold selection use separate halves of each validation set. Under an assumed 4:1 cost of exclusion to inclusion errors, the boosted models' mean costs span only about 10 units (271.2--281.6), and at equal assistance budgets their recall differs by at most 0.021. Over 30 repeated splits, no boosted model differs from BCE in cost, equal-budget recall, or ROC-AUC once the overlap between splits is accounted for, and the cheapest boosted model changes with the cost ratio, tuning, initialization, and label rule. Class weighting does make raw probabilities worse calibrated, but Platt scaling removes the gap. The PMT matches or improves on every boosted model's point estimates, including at all seven cost ratios, although its advantages also stay within the corrected uncertainty. On these data, a calibrated unweighted model with a cost-based threshold does as well as a cost-sensitive loss and is simpler to use.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Poverty targeting, cost-sensitive learning, gradient boosting, focal loss, probability calibration, decision thresholds.
+\end{IEEEkeywords}
+
+\section{Introduction}
+Social assistance programs have to decide who is eligible with limited budgets and imperfect information. Proxy-means tests and, increasingly, machine-learning models estimate a household's welfare from observable characteristics. Who actually receives support, however, also depends on how the target is defined, on whether the scores are calibrated, and on where the cut-off is set \cite{grosh2022,brown2018}. This is why out-of-sample validation matters so much for these tools \cite{mcbride2018}.
+
+Many programs treat missing a poor household (an exclusion error) as worse than including a non-poor one \cite{grosh2022}. There are two common ways to act on that. One is to change training, for example by up-weighting the poor class and, with focal loss, emphasizing hard examples \cite{lin2017focal,zadrozny2003}. The other is to leave training alone and pick the threshold that minimizes expected cost \cite{elkan2001,sheng2006}. The second route has a practical advantage: if the cost ratio changes, only the threshold has to move, and with calibrated probabilities the right threshold follows directly from the ratio \cite{elkan2001}. A weighted loss is worth its extra complexity only if it beats this simpler route.
+
+The comparison is easy to get wrong. Recall and cost depend on how well a model ranks households, but also on how well its scores are calibrated, on the threshold, and on how many households that threshold selects. A weighted loss shifts scores upward, so at a fixed threshold of 0.5 it selects more households and gains recall without ranking any better. The evaluation design adds its own problems. Splitting the data by person places members of the same household in training and test sets, and choosing a threshold on the data used for calibration reuses the same information twice.
+
+We designed the evaluation to avoid these problems. Splits are made at the household level, and calibration and threshold selection use disjoint data. We then compare class-weighted focal loss with each of its components, with unweighted boosting, and with a linear PMT. Equal-budget comparisons separate ranking from selection volume. A cost-ratio sweep, 30 repeated splits with overlap-corrected intervals, and checks of tuning, initialization, and labeling show how stable the differences are. We also give a short argument, based on the population minimizers of the losses, for why class weighting can change calibration but not the ranking. We do not propose a new loss, and our conclusions are limited to this dataset and protocol.
+
+\section{Related Work}
+Work on poverty targeting has long shown that targeting performance depends on context, data, and administrative choices; the World Bank's review prescribes no single ratio between exclusion and inclusion costs \cite{grosh2022}. Econometric proxy-means tests can leave large exclusion errors \cite{brown2018}. McBride and Nichols show that tools tuned for in-sample fit can be misleading and argue for out-of-sample validation and machine learning \cite{mcbride2018}. Machine learning on phone data has since been used to target humanitarian aid \cite{aiken2022}. These studies ask how accurately households can be targeted. They do not ask whether a cost preference belongs in the loss or in the threshold.
+
+In cost-sensitive learning, a cost matrix is a decision assumption. With calibrated probabilities, the Bayes-optimal rule predicts the positive class when $p\geq t^{*}$, where
+\begin{equation}
+t^{*}=\frac{c_{\mathrm{FP}}}{c_{\mathrm{FP}}+c_{\mathrm{FN}}}=\frac{1}{1+r}
+\label{eq:bayes}
+\end{equation}
+for a cost ratio $r=c_{\mathrm{FN}}/c_{\mathrm{FP}}$ \cite{elkan2001}. The same preference can be imposed by weighting examples \cite{zadrozny2003} or by choosing a threshold on validation data \cite{sheng2006}. Focal loss was introduced for dense object detection to down-weight easy examples \cite{lin2017focal}; adding a class weight to its positive term gives the objective we study. Charoenphakdee et al. show that focal loss is classification-calibrated but not strictly proper, so its scores rank correctly but need a transformation before they can be read as probabilities \cite{charoenphakdee2021}. Mukhoti et al. found that focal loss can improve the calibration of overconfident deep networks \cite{mukhoti2020}. Their setting uses neither class weights nor boosted trees, so it tells us little about the calibration of weighted boosted models.
+
+Platt scaling and isotonic regression are the usual post-hoc calibration methods \cite{platt1999,zadrozny2002}, and boosted trees are known to need them \cite{niculescu2005}. The Brier score is a proper scoring rule; ECE depends on the binning \cite{brier1950,guo2017calibration}. Because a monotone calibration map keeps the ranking but changes labels at a fixed threshold, calibration and the operating point have to be evaluated separately. For group comparisons we use the error-rate gaps behind equal opportunity and equalized odds, which do not cover every legal or normative requirement \cite{hardt2016}. McNemar's test compares two classifiers on one test set \cite{mcnemar1947}. Repeated random splits are not independent \cite{dietterich1998}, and the corrected resampled $t$-test adjusts for their overlap approximately \cite{nadeau2003}.
+
+\section{Data and Household-Level Evaluation}
+\subsection{Data and target construction}
+We use the labeled training file of the Costa Rican Household Poverty Level Prediction challenge \cite{idbchallenge}, which contains 9,557 person records from 2,988 households. A household counts as poor when the source \texttt{Target} is 1 or 2, which gives a prevalence of 22.2\%. The competition scored predictions on head-of-household records, so we label each household by its first head record (\texttt{parentesco1\,=\,1}). The 15 households without a head take the binary majority label of their members, with ties going to class 0. The labels are not entirely consistent. In 85 households the members carry more than one \texttt{Target} value, and in 10 the head's label disagrees with the household majority, so we also rerun the benchmark with majority labels.
+
+Each household is represented by its head's record, which holds the head's personal variables together with the household-level variables (dwelling, assets, size) repeated for all members. We drop identifiers and target-derived fields. The indicators \texttt{male} (sex of the head) and \texttt{area1} (urban zone) are kept out of the model and used only for subgroup analysis. Missing numeric values are imputed with the training median and categorical ones with the training mode, followed by one-hot encoding; the preprocessing is fitted on each training partition alone.
+
+\subsection{Partitions}
+Five seeds (42, 101, 202, 303, 505) each produce a stratified 60/20/20 split of households into training, validation, and test sets (1,792/598/598). Each validation set is split again into a calibration half and a decision-validation half of 299 households each. Calibration maps are fitted only on the first half and thresholds chosen only on the second, so test households are used for nothing but evaluation. Every test set contains 133 poor households. Because test sets from different seeds overlap, we treat five-split means and standard deviations as descriptive. To estimate uncertainty we repeat the protocol on 30 further splits (seeds 1000--1029). We then compare each model with BCE using the corrected resampled $t$-test \cite{nadeau2003}, which estimates the variance of the mean of the $J$ paired differences $d_j$ as
+\begin{equation}
+\widehat{\mathrm{Var}}(\bar d)=\left(\frac{1}{J}+\frac{n_{\mathrm{test}}}{n_{\mathrm{train}}}\right)s_d^{2},
+\label{eq:nb}
+\end{equation}
+where $s_d^{2}$ is the sample variance of the $d_j$; here $J=30$, $n_{\mathrm{test}}=598$, and $n_{\mathrm{train}}=1{,}792$.
+
+\section{Objectives and Models}
+\subsection{Loss formulation and implementation}
+Let $y_i=1$ for a poor household, let $f_i$ be the raw margin, $p_i=\sigma(f_i)$, $\alpha>0$, and $\gamma\geq0$. The class-weighted focal objective is
+\begin{equation}
+\ell(y_i,p_i)=-\alpha y_i(1-p_i)^\gamma\log p_i-(1-y_i)p_i^\gamma\log(1-p_i).
+\label{eq:loss}
+\end{equation}
+With $\alpha=1$ it reduces to focal loss, with $\gamma=0$ to positive-class-weighted BCE, and with both to BCE. Its gradients with respect to the margin are
+\begin{align}
+g_i&=\alpha(1-p_i)^\gamma\,[\,p_i-1+\gamma p_i\log p_i\,] && (y_i=1),\label{eq:gpos}\\
+g_i&=p_i^\gamma\,[\,p_i-\gamma(1-p_i)\log(1-p_i)\,] && (y_i=0),\label{eq:gneg}
+\end{align}
+and the Hessians follow from the chain rule,
+\begin{equation}
+h_i=\frac{\partial g_i}{\partial f_i}=p_i(1-p_i)\,\frac{\partial g_i}{\partial p_i}.
+\label{eq:hess}
+\end{equation}
+We checked the implementation against symbolic and finite-difference derivatives, and clip probabilities to $[10^{-12},1-10^{-12}]$ before taking logarithms. Unlike the logistic Hessian, the focal Hessian can be negative. For $\gamma=2$ this happens on about 36\% of logits in $[-10,10]$, but only for confidently wrong predictions: positives with $f_i<-2.8$ and negatives with $f_i>2.8$. We floor it at $10^{-6}$ as a safeguard, but in practice the floor never activated. Across all 300 iterations on all five splits, training margins stayed within $[-3.9,2.6]$ and the smallest Hessian was $6.4\times10^{-5}$. Floors from $10^{-8}$ to $10^{-4}$ give the same test metrics on all five splits; at $10^{-4}$ the floor touches at most 0.1\% of training examples. Floors of $10^{-2}$ and $10^{-1}$ do bind, on 13\% and 45--55\% of training examples, and move mean cost by up to 10 units. We make no general convergence claim for the floored objective.
+
+It is tempting to think that $\alpha$ makes each positive example's Newton step larger, but for a single positive example $\alpha$ multiplies both $g_i$ and $h_i$, so the ratio $g_i/h_i$ does not depend on it before flooring. The weight matters through the sums instead. Because it applies only to positives, it changes their share of the leaf sums $G$ and $H$, and with them the leaf weight $-G/(H+\lambda)$, the split gain, and the minimum-child-weight constraint. None of this guarantees higher recall.
+
+\subsection{Why weighting should not change the ranking}\label{sec:minimizer}
+Let $\eta=P(y=1\mid x)$. Up to the positive factor $\alpha\eta+1-\eta$, the expected loss of Eq.~\eqref{eq:loss} at $x$ is the unweighted focal risk evaluated at the reweighted posterior
+\begin{equation}
+\eta'=\frac{\alpha\eta}{\alpha\eta+1-\eta},
+\label{eq:etaprime}
+\end{equation}
+which is strictly increasing in $\eta$. For $\gamma=0$ the minimizer is $\eta'$ itself, and for $\gamma>0$ it is a strictly increasing function of $\eta'$ \cite{charoenphakdee2021}. So for every loss in this study, the population minimizer orders households exactly as $\eta$ does, but it equals $\eta$ only for BCE. In the limit, class weighting and focal modulation rescale the scores, which changes calibration and the labels at a fixed 0.5 threshold, but leaves untouched the ranking that a re-selected threshold or a fixed budget acts on. Any differences in ranking must come from finite-sample effects on tree construction, and these are what the experiments measure.
+
+\subsection{Compared models}
+The five boosted models are XGBoost with BCE, weighted BCE (positive weight 4), focal loss ($\alpha=1,\gamma=2$), and class-weighted focal loss ($\alpha=4,\gamma=2$), plus LightGBM with BCE. The XGBoost models share 300 rounds, depth 6, learning rate 0.05, row and column subsampling of 0.8, minimum child weight 3, and $\lambda=1$ \cite{chen2016xgboost}; LightGBM uses 300 rounds, learning rate 0.05, depth 6, and 31 leaves \cite{ke2017lightgbm}. As a policy reference we add a PMT in its usual form, an L2-regularized logistic regression ($C=1$) on standardized, one-hot-encoded features, trained and evaluated under the same protocol \cite{grosh2022,mcbride2018}.
+
+The shared configuration is fixed rather than tuned for each model, which could favor some objectives. We therefore also run a tuning check in which each model's depth $\{3,6\}$, learning rate $\{0.05,0.1\}$, and number of rounds $\{150,300\}$ are chosen separately by PR-AUC on the calibration half. One implementation detail also needs checking. XGBoost estimates an initial margin from the data for its built-in logistic objective (0.222 for BCE), but our custom focal objectives start from XGBoost's default base score of 0.5 in margin space, about $p=0.62$. We test whether this matters by restarting both focal models from the log-odds of the training prevalence.
+
+\section{Calibration, Decision Rules, and Metrics}
+We evaluate raw scores, Platt scaling fitted to margins \cite{platt1999}, and isotonic regression fitted to probabilities \cite{zadrozny2002}, both fitted on the calibration half; the Platt slope is constrained to be positive. Test labels are always assigned after calibration. We use three decision rules: (a) a fixed threshold of 0.5; (b) the main rule, which re-selects the threshold on the decision-validation half as the largest $t$ minimizing
+\begin{equation}
+C(t)=4\,\mathrm{FN}(t)+\mathrm{FP}(t);
+\label{eq:cost}
+\end{equation}
+and (c) the decision-theoretic threshold of Eq.~\eqref{eq:bayes}, $t^{*}=1/(1+4)=0.2$, applied to calibrated probabilities with no search at all. The 4:1 ratio is an assumption, since we found no local estimate of the relative harm of the two errors, so we repeat rule (b) for ratios of 1, 2, 3, 4, 6, 8, and 10.
+
+Because a cost-selected threshold lets each model select a different number of households, we also compare models at equal budgets. Each model assists its $k$ top-scoring test households, with $k$ set to 15\%, 22.2\% (the base rate, 133 of 598), 30\%, and 40\% of the test set. Ties produced by isotonic maps are broken at random, and we report expected recall.
+
+We report accuracy, recall, the false-negative rate (FNR, the exclusion error), ROC-AUC, the Brier score \cite{brier1950}, 10-bin equal-width ECE, and policy cost, the count $4\,\mathrm{FN}+\mathrm{FP}$ on each 598-household test set. For \texttt{male} and \texttt{area1} we report group recall (TPR), false-positive rate (FPR), and selection rate. On the seed-42 test set, exact McNemar tests compare each model with BCE, each at its own decision-validation threshold, with Holm adjustment over the four comparisons \cite{mcnemar1947,holm1979}. We never pool predictions across splits for testing, because their test households overlap.
+
+\section{Results}
+\subsection{Five-split benchmark}
+Table~\ref{tab:main} gives means and sample standard deviations under rule (b), with all metrics computed on raw test probabilities.
+
+\begin{table*}[t]
+\centering
+\caption{Household-level test results at the 4:1 threshold selected on the decision-validation half (raw scores). Cells show mean (sample SD) across five splits. Bold marks the best boosted model per column (ties judged on unrounded values); the logistic-regression PMT is shown separately and is best on every column except accuracy.}
+\label{tab:main}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lccccccc}
+\toprule
+Model & Accuracy & Recall & FNR & ROC-AUC & Brier & ECE & Cost\\
+\midrule
+XGBoost BCE & 0.698 (0.041) & 0.770 (0.100) & 0.230 (0.100) & \textbf{0.806 (0.018)} & \textbf{0.139 (0.008)} & \textbf{0.067 (0.009)} & 272.2 (28.7)\\
+XGBoost weighted BCE & 0.693 (0.041) & 0.755 (0.064) & 0.245 (0.064) & 0.799 (0.021) & 0.155 (0.012) & 0.097 (0.019) & 281.6 (26.1)\\
+XGBoost focal & 0.681 (0.035) & \textbf{0.798 (0.076)} & \textbf{0.202 (0.076)} & 0.806 (0.017) & 0.142 (0.004) & 0.088 (0.007) & \textbf{271.2 (26.6)}\\
+XGBoost class-weighted focal & \textbf{0.702 (0.051)} & 0.758 (0.069) & 0.242 (0.069) & 0.798 (0.018) & 0.155 (0.006) & 0.128 (0.004) & 274.8 (26.1)\\
+LightGBM BCE & 0.681 (0.026) & 0.792 (0.061) & 0.208 (0.061) & 0.798 (0.022) & 0.145 (0.010) & 0.079 (0.015) & 273.6 (25.8)\\
+\midrule
+Logistic regression (PMT) & 0.686 (0.045) & 0.806 (0.103) & 0.194 (0.103) & 0.820 (0.014) & 0.133 (0.005) & 0.034 (0.007) & 265.2 (24.2)\\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+The boosted models end up close together. Their mean costs span 10.4 units, against across-split standard deviations of 26--29. Focal loss has the highest recall among them, yet its cost is only 1.0 below BCE's. Per split it misses 3.8 fewer poor households but selects 14.2 more non-poor ones, and under a 4:1 weighting the two nearly cancel. A model can raise recall without lowering cost because the extra recall is paid for with extra selections.
+
+The class weight is not what drives recall here. Weighted BCE has the lowest recall (0.755) and the highest cost (281.6). Adding focal modulation lifts recall only to 0.758, whereas focal loss without the weight reaches 0.798. Class-weighted focal loss is also less well calibrated than BCE (Brier 0.155 versus 0.139, ECE 0.128 versus 0.067).
+
+The linear PMT was the result we least expected. Its point estimates match or beat every boosted model on ROC-AUC (0.820), Brier score (0.133), calibration (ECE 0.034), recall (0.806), and cost (265.2); only its accuracy is lower. On these household-level data, gradient boosting showed no advantage over a well-specified PMT, and the choice of model class mattered no more than the choice of loss. The cost ordering among the boosted models is also fragile. If the whole validation fold is used for both calibration and threshold selection, BCE becomes cheaper than focal loss (266.6 versus 272.6).
+
+\subsection{Calibration and threshold effects}
+Table~\ref{tab:calibration} shows the three decision rules for BCE and class-weighted focal loss. With the threshold fixed at 0.5, calibration changes the classifications a great deal: class-weighted focal recall drops from 0.526 on raw scores to 0.307 after Platt scaling and 0.296 after isotonic regression. Calibration therefore does change exclusion error when the threshold stays fixed. When the threshold is re-selected after calibration, Platt scaling gives exactly the same test labels as the raw scores, because a strictly increasing map preserves the order and the threshold simply moves with it. Isotonic regression is different, since its tied steps change some selections (recall 0.741 instead of 0.758).
+
+\begin{table}[!t]
+\centering
+\caption{Five-split test means after calibration under three decision rules: fixed 0.5, 4:1 threshold re-selected on the decision-validation half, and the fixed Bayes threshold 0.2.}
+\label{tab:calibration}
+\footnotesize
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{llcccccc}
+\toprule
+ & & \multicolumn{1}{c}{0.5} & \multicolumn{2}{c}{Re-selected} & \multicolumn{1}{c}{0.2} & & \\
+\cmidrule(lr){3-3}\cmidrule(lr){4-5}\cmidrule(lr){6-6}
+Model & Scores & Recall & Recall & Cost & Cost & Brier & ECE\\
+\midrule
+BCE & Raw & 0.402 & 0.770 & 272.2 & 274.6 & 0.139 & 0.067\\
+BCE & Platt & 0.341 & 0.770 & 272.2 & 266.0 & 0.136 & 0.039\\
+BCE & Isotonic & 0.332 & 0.771 & 266.0 & 268.0 & 0.137 & 0.040\\
+\midrule
+W. focal & Raw & 0.526 & 0.758 & 274.8 & 322.2 & 0.155 & 0.128\\
+W. focal & Platt & 0.307 & 0.758 & 274.8 & 275.6 & 0.139 & 0.037\\
+W. focal & Isotonic & 0.296 & 0.741 & 278.0 & 277.6 & 0.141 & 0.044\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Fig.~\ref{fig:reliability} shows what calibration does to the scores. Raw focal and class-weighted focal scores overstate risk below about 0.5, while raw BCE understates it at low probabilities; after Platt scaling all three lie close to the diagonal. This is consistent with Section~\ref{sec:minimizer}, since the weighted and focal minimizers are monotone transformations of the posterior rather than the posterior itself.
+
+Rule (c) makes the same point from another side. Applied to raw class-weighted focal scores, the threshold of 0.2 selects almost every household (recall 0.964) and costs 322.2. Applied to Platt-calibrated scores it costs 275.6, and calibrated BCE reaches 266.0 with no threshold search at all.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\linewidth]{reproduced_results/figures/fig_reliability.png}
+\caption{Reliability of raw and Platt-scaled test scores, pooled over the five test splits (10 equal-width bins; bins with fewer than 15 households omitted). The dashed line denotes perfect calibration.}
+\label{fig:reliability}
+\end{figure}
+
+\subsection{Equal budgets and cost ratios}
+Holding the number of assisted households fixed removes most of the differences (Table~\ref{tab:budget}). At every budget the boosted models' recall differs by at most 0.021, which is within the across-split standard deviations of 0.020--0.043; the PMT is slightly ahead at every budget. Fig.~\ref{fig:budget} shows that the full recall curves nearly coincide, and that the 4:1 operating points differ mainly in how many households they select (41--45\%). The recall gaps in Table~\ref{tab:main} thus come from selection volume rather than from better ranking, as Section~\ref{sec:minimizer} predicts.
+
+\begin{table}[!t]
+\centering
+\caption{Mean test recall (five splits) when every model assists the same share of test households (raw scores).}
+\label{tab:budget}
+\footnotesize
+\begin{tabular}{lcccc}
+\toprule
+Model & 15\% & 22.2\% & 30\% & 40\%\\
+\midrule
+XGBoost BCE & \textbf{0.408} & 0.516 & \textbf{0.636} & \textbf{0.756}\\
+XGBoost weighted BCE & 0.397 & 0.517 & 0.624 & 0.750\\
+XGBoost focal & \textbf{0.408} & \textbf{0.519} & 0.630 & 0.753\\
+XGBoost w. focal & 0.391 & 0.501 & 0.627 & 0.747\\
+LightGBM BCE & 0.386 & 0.507 & 0.627 & 0.752\\
+\midrule
+Logistic regression (PMT) & 0.412 & 0.553 & 0.663 & 0.773\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\linewidth]{reproduced_results/figures/fig_budget_curve.png}
+\caption{Mean test recall (five splits) when each model assists a given share of test households, ranked by raw score. Markers show each model's mean share and recall at its 4:1 cost-selected threshold; as split means, they need not lie on the mean curves. The dashed line and $\times$ marker show the logistic-regression PMT.}
+\label{fig:budget}
+\end{figure}
+
+Among the boosted models, changing the cost ratio changes the winner (Table~\ref{tab:ratio}). BCE is cheapest for $r\le2$ and at $r=8$, ties with LightGBM at $r=3$, and LightGBM wins at $r=6$. Focal loss wins at $r=4$, by 1.0, and at $r=10$. Even at $r=4$, BCE is the cheapest boosted model in three of the five splits. Class-weighted focal loss is never cheapest under the main configuration. The PMT has the lowest mean cost at every ratio, by 2.4--9.8 units.
+
+\begin{table}[!t]
+\centering
+\caption{Mean test cost $r\,\mathrm{FN}+\mathrm{FP}$ (five splits) with the threshold selected on the decision-validation half for each ratio $r$. Bold marks the cheapest boosted model; the logistic-regression PMT, shown separately, is lower at every ratio.}
+\label{tab:ratio}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lccccccc}
+\toprule
+Model & 1 & 2 & 3 & 4 & 6 & 8 & 10\\
+\midrule
+BCE & \textbf{117.2} & \textbf{190.0} & \textbf{235.0} & 272.2 & 323.8 & \textbf{340.4} & 370.0\\
+W. BCE & 120.2 & 197.6 & 247.0 & 281.6 & 336.6 & 349.4 & 381.6\\
+Focal & 118.8 & 194.8 & 244.2 & \textbf{271.2} & 320.8 & 344.0 & \textbf{360.6}\\
+W. focal & 122.0 & 199.0 & 247.0 & 274.8 & 336.0 & 367.8 & 365.2\\
+LightGBM & 120.2 & 198.6 & \textbf{235.0} & 273.6 & \textbf{318.0} & 358.4 & 373.8\\
+\midrule
+PMT & 114.8 & 180.8 & 229.6 & 265.2 & 314.4 & 330.6 & 356.6\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Sensitivity grid and paired correctness}
+Fig.~\ref{fig:sensitivity} shows the seed-42 grid over $\alpha\in\{1,2,4,8\}$ and $\gamma\in\{0,1,2\}$, with every cell trained and thresholded exactly as in the main benchmark. No cell is best on all four metrics, and the main setting ($\alpha=4,\gamma=2$) is best on none of them. The cell $\alpha=1,\gamma=1$ has the best recall, Brier score, and ECE but costs 281, while $\alpha=2,\gamma=1$ has the lowest cost (252). We do not pick a cell from this grid, because it is evaluated on a test split and single-split differences of this size are within the across-split variation. The grid does reproduce the main runs. Its $\alpha=1,\gamma=0$ cell is the seed-42 BCE run (cost 261), and its $\alpha=4,\gamma=2$ cell is the seed-42 class-weighted focal run (threshold 0.332, recall 0.842, cost 269). Three $\gamma=2$ cells share a recall of 0.842 simply because each misses 21 of the 133 poor households; they differ in false positives (183, 185, and 191).
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{reproduced_results/figures/fig_sensitivity.png}
+\caption{Seed-42 test results over the $\alpha$--$\gamma$ grid, each at its own 4:1 threshold selected on the decision-validation half. Darker cells have higher values. The outlined cell marks the main class-weighted focal setting ($\alpha=4,\gamma=2$), fixed in advance: $\alpha$ equals the assumed 4:1 cost ratio and $\gamma=2$ is the default of \cite{lin2017focal}. It was not selected from this grid and is not the best cell on any metric.}
+\label{fig:sensitivity}
+\end{figure*}
+
+On the seed-42 test set, the discordant pairs $(b,c)$ against BCE are (28, 18) for weighted BCE, (11, 46) for focal loss, (12, 41) for class-weighted focal loss, and (18, 39) for LightGBM, where $b$ counts households that BCE gets wrong and the other model gets right. After Holm adjustment the exact $p$-values are 0.184, $1.32\times10^{-5}$, $2.45\times10^{-4}$, and 0.0150. In the three significant cases it is BCE that is right more often (accuracy 0.704 versus 0.645, 0.656, and 0.669), because the other models select more households and so make more false positives. Their 4:1 costs on this split remain close to BCE's (263 and 269 for the two focal models, against 261). These tests concern correctness on one split, not cost or calibration.
+
+\subsection{Robustness}\label{sec:robust}
+Table~\ref{tab:paired} summarizes the 30 repeated splits. Against BCE (mean cost 278.2, SD 16.6), no boosted model differs in 4:1 cost, equal-budget recall, or ROC-AUC. The mean cost differences lie between $-3.5$ and $+1.7$, with intervals 15 to 32 cost units wide on either side. Which boosted model is cheapest also varies from split to split: LightGBM in 8 splits, weighted BCE and focal loss in 6 each, and BCE and class-weighted focal loss in 5 each.
+
+Calibration is where the losses differ consistently. Class weighting raises the Brier score by about 0.013 and raw ECE by 0.027 (weighted BCE) and 0.061 (class-weighted focal loss), and class-weighted focal loss is worse calibrated than BCE in all 30 splits. After Platt scaling every model's mean ECE is within 0.002 of BCE's, so the calibration penalty can be removed. No cost benefit was found to justify incurring it in the first place.
+
+The PMT costs 17.1 less than BCE on average (261.1), is cheaper in 24 of the 30 splits, ranks better in 25, and has clearly lower raw ECE. Its cost and ranking intervals still include zero, so we read this as parity with the boosted models rather than superiority. Rule (c) is also encouraging. Every boosted model's mean cost under it falls between 269.2 and 271.8 (256.5 for the PMT). For each boosted model it is 5.1--10.3 cheaper than rule (b) on average and wins in 17--20 of the 30 splits; for the PMT the saving is 4.7, in 17 splits. Again, the intervals include zero.
+
+\begin{table*}[t]
+\centering
+\caption{Paired differences from XGBoost BCE over 30 household splits (model minus BCE), with 95\% corrected resampled-$t$ intervals \cite{nadeau2003}. Cost uses rule (b) on raw scores; ``Cost, Platt@0.2'' uses rule (c). Lower is better for cost, Brier, and ECE; higher for recall and ROC-AUC. Bold intervals exclude zero.}
+\label{tab:paired}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lccccccc}
+\toprule
+Model & 4:1 cost & Cost, Platt@0.2 & Recall at 22.2\% & ROC-AUC & Brier & Raw ECE & Platt ECE\\
+\midrule
+Weighted BCE & $-0.7$ [$-23.5$, 22.1] & 1.1 [$-12.1$, 14.4] & $-0.001$ [$-0.023$, 0.021] & $-0.001$ [$-0.008$, 0.005] & \textbf{0.013 [0.008, 0.018]} & \textbf{0.027 [0.013, 0.041]} & $-0.001$ [$-0.012$, 0.010]\\
+Focal & $-3.5$ [$-18.7$, 11.8] & $-1.4$ [$-13.8$, 10.9] & 0.002 [$-0.019$, 0.022] & 0.001 [$-0.004$, 0.006] & 0.002 [$-0.003$, 0.007] & \textbf{0.021 [0.002, 0.040]} & $-0.002$ [$-0.013$, 0.009]\\
+Class-weighted focal & $-3.2$ [$-24.6$, 18.2] & $-0.7$ [$-17.7$, 16.3] & 0.001 [$-0.022$, 0.025] & 0.000 [$-0.007$, 0.007] & \textbf{0.013 [0.008, 0.018]} & \textbf{0.061 [0.042, 0.080]} & 0.000 [$-0.011$, 0.011]\\
+LightGBM & 1.7 [$-30.7$, 34.0] & $-1.1$ [$-18.5$, 16.4] & $-0.012$ [$-0.038$, 0.015] & $-0.006$ [$-0.017$, 0.005] & 0.004 [$-0.0004$, 0.008] & 0.008 [$-0.003$, 0.020] & 0.000 [$-0.013$, 0.013]\\
+\midrule
+Logistic regression (PMT) & $-17.1$ [$-44.5$, 10.3] & $-14.2$ [$-39.3$, 11.0] & 0.025 [$-0.015$, 0.065] & 0.012 [$-0.006$, 0.030] & $-0.006$ [$-0.014$, 0.001] & \textbf{\boldmath$-0.023$ [$-0.040$, $-0.005$]} & 0.007 [$-0.009$, 0.024]\\
+\bottomrule
+\end{tabular}}
+\end{table*}
+
+Table~\ref{tab:variants} reruns the five-split comparison under small changes to the protocol. The cheapest boosted model is focal loss under the main protocol and rule (c), weighted BCE after tuning, and class-weighted focal loss with a log-odds start or majority labels. With per-model tuning, most models choose shallower trees (depth 3, 150 rounds), ROC-AUC rises to 0.807--0.820, and weighted BCE becomes cheapest (253.2 versus 258.6 for BCE); its raw calibration stays poor (ECE 0.178, versus 0.045 for BCE). Restarting the focal objectives from the training log-odds lowers class-weighted focal cost to 266.0 and raises focal cost to 274.0. With majority labels only 10 labels change, but the stratified splits change with them (the seed-42 test sets share 389 of 598 households), and class-weighted focal loss becomes the cheapest boosted model (286.8 versus 293.8), with the PMT lower still (277.8). In every variant, though, the cheapest boosted model beats BCE in at most three of the five splits, by margins well inside the split-to-split variation. Finally, raising the Hessian floor to $10^{-2}$ or $10^{-1}$, where it starts to bind, moves focal and class-weighted focal costs by $-10.0$ to $+3.4$ units without changing this picture.
+
+\begin{table}[!t]
+\centering
+\caption{Mean 4:1 test cost (five splits) under protocol variants: main protocol, Platt with threshold 0.2, per-model tuning, focal objectives started from the training log-odds, and majority household labels. Bold marks each column's minimum among the boosted models; ``='' means unchanged from the main protocol; the PMT was not tuned (``--'').}
+\label{tab:variants}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lccccc}
+\toprule
+Model & Main & Platt@0.2 & Tuned & Init. & Majority\\
+\midrule
+BCE & 272.2 & 266.0 & 258.6 & = & 293.8\\
+W. BCE & 281.6 & 276.0 & \textbf{253.2} & = & 290.6\\
+Focal & \textbf{271.2} & \textbf{264.2} & 274.0 & 274.0 & 300.8\\
+W. focal & 274.8 & 275.6 & 265.0 & \textbf{266.0} & \textbf{286.8}\\
+LightGBM & 273.6 & 269.2 & 276.2 & = & 299.4\\
+\midrule
+PMT (LR) & 265.2 & 262.8 & -- & = & 277.8\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Subgroup errors}
+We measure subgroup gaps over the 30 repeated splits, each model at its own 4:1 threshold (Table~\ref{tab:fair}). We take the equalized-odds gap as the larger of the absolute differences in TPR and FPR between groups \cite{hardt2016}.
+
+The two attributes behave differently. By area, the gap comes from false positives. For BCE, non-poor rural households are selected 0.169 more often than urban ones, and this happens in all 30 splits. By sex of the head, the gap comes mainly from recall. For BCE, poor female-headed households are selected 0.100 more often than male-headed ones, in 26 of the 30 splits. In both cases, poor urban and male-headed households are the ones more likely to be missed.
+
+No loss changes these gaps detectably: every paired difference from BCE has an interval that includes zero. The PMT has the smallest area gap (0.113 versus 0.169 for BCE, difference $-0.056$ [$-0.131$, 0.020]). These gaps describe this dataset and protocol; they do not certify fairness.
+
+\begin{table}[!t]
+\centering
+\caption{Equalized-odds gap, the larger of $|\Delta\mathrm{TPR}|$ and $|\Delta\mathrm{FPR}|$, at each model's 4:1 threshold: mean (SD) over 30 household splits. No paired difference from BCE excludes zero.}
+\label{tab:fair}
+\footnotesize
+\begin{tabular}{lcc}
+\toprule
+Model & Sex of head & Area (urban/rural)\\
+\midrule
+XGBoost BCE & 0.113 (0.067) & 0.169 (0.054)\\
+XGBoost weighted BCE & 0.109 (0.060) & 0.186 (0.054)\\
+XGBoost focal & 0.112 (0.063) & 0.171 (0.069)\\
+XGBoost w. focal & 0.101 (0.055) & 0.187 (0.064)\\
+LightGBM BCE & 0.099 (0.047) & 0.182 (0.056)\\
+\midrule
+Logistic regression (PMT) & 0.112 (0.050) & 0.113 (0.046)\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Discussion}
+Taken together, the results pull apart four things that are often reported as one. Ranking, measured by ROC-AUC and equal-budget recall, did not differ detectably between losses. Calibration did, but post-hoc scaling largely repaired it. Most of the recall differences come from where the threshold falls and how many households it selects, and the cost differences between models are smaller than the variation between splits. The population argument in Section~\ref{sec:minimizer} explains why. Weighting rescales the scores without reordering them, so a threshold chosen on validation data, or derived from calibrated probabilities, recovers the same trade-off without retraining. What remains are finite-sample effects on tree construction, and their direction changes with the split, the tuning, the initialization, and the labels.
+
+The PMT result deserves attention in its own right. Once households rather than persons are the unit of evaluation, a plain logistic regression does as well as gradient boosting on these data, at every cost ratio we tried and with a smaller urban--rural error gap. Reported gains of machine learning over proxy-means tests should therefore be checked with household-disjoint splits and comparable operating points.
+
+For practitioners, the simplest defensible procedure is to train an unweighted model, calibrate it on held-out data, and express the program's cost ratio (through Eq.~\eqref{eq:bayes}) or its budget in the threshold. This keeps the scores interpretable as probabilities and lets the cost ratio change without retraining. We do not claim that weighted losses are harmful. Once calibrated they cost little here, and they may help where imbalance is stronger or with other model classes.
+
+\section{Limitations}
+Our evidence comes from one weighted objective in one main setting, on one dataset with moderate imbalance (22\% poor). Other losses, imbalance levels, or model classes may behave differently. The Hessian floor did not activate in our runs, but this may not hold for other data or settings.
+
+The data impose their own limits. The household label follows the competition's head-of-household convention, but inconsistent records are resolved imperfectly, and changing only 10 labels reorders the models through the stratified splits. Households are represented by the head's record, so other members' personal characteristics enter only through household-level summaries. The 4:1 ratio and the budget shares are assumptions rather than a real program's costs.
+
+The statistical evidence is also limited. Calibration and threshold selection each rely on 299 households, so both are noisy, which may also explain why rule (c) tends to beat rule (b). The repeated test sets overlap, the corrected $t$-test handles this only approximately, and the McNemar tests use a single split. The tuning grid is small and covers only five splits.
+
+Finally, we performed no external validation and evaluated no deployment. We found no second household poverty dataset with comparable labels that was usable without registration and substantial re-engineering of features and labels, so whether these findings transfer to other countries remains open. Any real use would need external validation, human review, a way to contest decisions, privacy safeguards, and monitoring, and the models should never decide eligibility on their own.
+
+\section{Conclusion}
+We asked whether building an asymmetric cost into the training loss improves household poverty targeting over applying the same cost through the threshold. On these data, with household-disjoint splits and separate calibration and threshold-selection sets, it does not. Over 30 splits no loss differed from BCE in cost, equal-budget recall, or ranking, and the cheapest boosted model changed with the cost ratio, the tuning, the initialization, and the labeling. Class weighting consistently degraded raw calibration, which Platt scaling corrected, and its expected benefit of fewer exclusion errors at the same cost did not appear once the operating point was controlled. A linear PMT did as well as any boosted model, at every cost ratio. For this setting, a calibrated unweighted model with a cost- or budget-based threshold is the simpler and equally effective choice, and future evaluations of policy-aware losses should report equal-budget and re-selected-threshold results with uncertainty over repeated splits.
+
+\section*{Reproducibility}
+{\raggedright
+Code, household splits, saved predictions, trained models for the main splits, and figure scripts are available at \url{https://github.com/ngocngoc0406/Governance-Aware-Poverty-ML}, with pinned package versions. The main script is \texttt{reproduce\_benchmark.py}. Separate scripts produce the equal-budget, cost-ratio, and decision-rule analyses (\texttt{run\_reviewer\_analyses.py}), the 30-split comparison (\texttt{run\_repeated\_splits.py}), the tuning, initialization, and Hessian-floor checks (\texttt{run\_tuning\_check.py}, \texttt{run\_base\_score\_check.py}, \texttt{run\_hessian\_floor\_check.py}), the PMT baseline and subgroup gaps (\texttt{run\_pmt\_baseline.py}, \texttt{run\_extended\_analyses.py}), and the figures (\texttt{make\_figures.py}). \texttt{validate\_reproduced\_results.py} recomputes the core metrics from saved predictions, \texttt{validate\_all\_claims.py} checks every number in this paper against the saved outputs, and \texttt{test\_math\_verification.py} checks the derivatives, the population minimizers, and the Bayes threshold symbolically and numerically.
+\par}
+
+\begin{thebibliography}{99}
+
+\bibitem{grosh2022}
+M. Grosh, P. Leite, M. Wai-Poi, and E. Tesliuc, Eds., \emph{Revisiting Targeting in Social Assistance: A New Look at Old Dilemmas}. Washington, DC, USA: World Bank, 2022, doi: 10.1596/978-1-4648-1814-1.
+
+\bibitem{brown2018}
+C. Brown, M. Ravallion, and D. van de Walle, ``A poor means test? Econometric targeting in Africa,'' \emph{Journal of Development Economics}, vol. 134, pp. 109--124, 2018, doi: 10.1016/j.jdeveco.2018.05.004.
+
+\bibitem{mcbride2018}
+L. McBride and A. Nichols, ``Retooling poverty targeting using out-of-sample validation and machine learning,'' \emph{The World Bank Economic Review}, vol. 32, no. 3, pp. 531--550, 2018, doi: 10.1093/wber/lhw056.
+
+\bibitem{lin2017focal}
+T.-Y. Lin, P. Goyal, R. Girshick, K. He, and P. Doll\'ar, ``Focal loss for dense object detection,'' in \emph{Proc. IEEE Int. Conf. Comput. Vis. (ICCV)}, 2017, pp. 2980--2988, doi: 10.1109/ICCV.2017.324.
+
+\bibitem{zadrozny2003}
+B. Zadrozny, J. Langford, and N. Abe, ``Cost-sensitive learning by cost-proportionate example weighting,'' in \emph{Proc. 3rd IEEE Int. Conf. Data Mining (ICDM)}, 2003, pp. 435--442, doi: 10.1109/ICDM.2003.1250950.
+
+\bibitem{elkan2001}
+C. Elkan, ``The foundations of cost-sensitive learning,'' in \emph{Proc. 17th Int. Joint Conf. Artif. Intell. (IJCAI)}, 2001, pp. 973--978.
+
+\bibitem{sheng2006}
+V. S. Sheng and C. X. Ling, ``Thresholding for making classifiers cost-sensitive,'' in \emph{Proc. 21st National Conf. Artif. Intell. (AAAI)}, 2006, pp. 476--481.
+
+\bibitem{aiken2022}
+E. Aiken, S. Bellue, D. Karlan, C. Udry, and J. E. Blumenstock, ``Machine learning and phone data can improve targeting of humanitarian aid,'' \emph{Nature}, vol. 603, no. 7903, pp. 864--870, 2022, doi: 10.1038/s41586-022-04484-9.
+
+\bibitem{charoenphakdee2021}
+N. Charoenphakdee, J. Vongkulbhisal, N. Chairatanakul, and M. Sugiyama, ``On focal loss for class-posterior probability estimation: A theoretical perspective,'' in \emph{Proc. IEEE/CVF Conf. Comput. Vis. Pattern Recognit. (CVPR)}, 2021, pp. 5202--5211, doi: 10.1109/CVPR46437.2021.00516.
+
+\bibitem{mukhoti2020}
+J. Mukhoti, V. Kulharia, A. Sanyal, S. Golodetz, P. H. S. Torr, and P. K. Dokania, ``Calibrating deep neural networks using focal loss,'' in \emph{Advances in Neural Information Processing Systems}, vol. 33, 2020, pp. 15288--15299.
+
+\bibitem{platt1999}
+J. Platt, ``Probabilistic outputs for support vector machines and comparisons to regularized likelihood methods,'' in \emph{Advances in Large Margin Classifiers}, A. Smola, P. Bartlett, B. Sch\"olkopf, and D. Schuurmans, Eds. Cambridge, MA, USA: MIT Press, 1999, pp. 61--74.
+
+\bibitem{zadrozny2002}
+B. Zadrozny and C. Elkan, ``Transforming classifier scores into accurate multiclass probability estimates,'' in \emph{Proc. 8th ACM SIGKDD Int. Conf. Knowl. Discov. Data Mining}, 2002, pp. 694--699, doi: 10.1145/775047.775151.
+
+\bibitem{niculescu2005}
+A. Niculescu-Mizil and R. Caruana, ``Predicting good probabilities with supervised learning,'' in \emph{Proc. 22nd Int. Conf. Mach. Learn. (ICML)}, 2005, pp. 625--632, doi: 10.1145/1102351.1102430.
+
+\bibitem{brier1950}
+G. W. Brier, ``Verification of forecasts expressed in terms of probability,'' \emph{Monthly Weather Review}, vol. 78, no. 1, pp. 1--3, 1950, doi: 10.1175/1520-0493(1950)078\textless0001:VOFEIT\textgreater2.0.CO;2.
+
+\bibitem{guo2017calibration}
+C. Guo, G. Pleiss, Y. Sun, and K. Q. Weinberger, ``On calibration of modern neural networks,'' in \emph{Proc. 34th Int. Conf. Mach. Learn.}, \emph{Proc. Mach. Learn. Res.}, vol. 70, 2017, pp. 1321--1330.
+
+\bibitem{hardt2016}
+M. Hardt, E. Price, and N. Srebro, ``Equality of opportunity in supervised learning,'' in \emph{Advances in Neural Information Processing Systems}, vol. 29, 2016, pp. 3315--3323.
+
+\bibitem{mcnemar1947}
+Q. McNemar, ``Note on the sampling error of the difference between correlated proportions or percentages,'' \emph{Psychometrika}, vol. 12, no. 2, pp. 153--157, 1947, doi: 10.1007/BF02295996.
+
+\bibitem{holm1979}
+S. Holm, ``A simple sequentially rejective multiple test procedure,'' \emph{Scandinavian Journal of Statistics}, vol. 6, no. 2, pp. 65--70, 1979.
+
+\bibitem{dietterich1998}
+T. G. Dietterich, ``Approximate statistical tests for comparing supervised classification learning algorithms,'' \emph{Neural Computation}, vol. 10, no. 7, pp. 1895--1923, 1998, doi: 10.1162/089976698300017197.
+
+\bibitem{nadeau2003}
+C. Nadeau and Y. Bengio, ``Inference for the generalization error,'' \emph{Machine Learning}, vol. 52, no. 3, pp. 239--281, 2003, doi: 10.1023/A:1024068626366.
+
+\bibitem{idbchallenge}
+Inter-American Development Bank, ``Costa Rican household poverty level prediction,'' Kaggle competition data page. [Online]. Available: \url{https://www.kaggle.com/competitions/costa-rican-household-poverty-prediction}. Accessed: Nov. 8, 2026.
+
+\bibitem{chen2016xgboost}
+T. Chen and C. Guestrin, ``XGBoost: A scalable tree boosting system,'' in \emph{Proc. 22nd ACM SIGKDD Int. Conf. Knowl. Discov. Data Mining}, 2016, pp. 785--794, doi: 10.1145/2939672.2939785.
+
+\bibitem{ke2017lightgbm}
+G. Ke, Q. Meng, T. Finley, T. Wang, W. Chen, W. Ma, Q. Ye, and T.-Y. Liu, ``LightGBM: A highly efficient gradient boosting decision tree,'' in \emph{Advances in Neural Information Processing Systems}, vol. 30, 2017, pp. 3146--3154.
+
+\end{thebibliography}
+
+\end{document}
